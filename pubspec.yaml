@@ -1,0 +1,90 @@
+name: omniscanner
+description: Professional document scanner and PDF converter app.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State Management
+  flutter_riverpod: ^2.6.1
+
+  # Routing
+  go_router: ^14.6.2
+
+  # Camera
+  camera: ^0.11.0+2
+
+  # Image picking & gallery
+  image_picker: ^1.1.2
+  photo_manager: ^3.6.0
+
+  # ML Kit - Document Scanner & OCR
+  google_mlkit_document_scanner: ^0.1.0
+  google_mlkit_text_recognition: ^0.13.1
+
+  # Image processing (pure Dart)
+  image: ^4.3.0
+
+  # PDF creation & printing
+  pdf: ^3.11.1
+  printing: ^5.13.2
+
+  # PDF viewer
+  syncfusion_flutter_pdfviewer: ^27.1.55
+
+  # File system & sharing
+  path_provider: ^2.1.5
+  path: ^1.9.0
+  share_plus: ^10.1.4
+  open_filex: ^4.5.0
+
+  # Local database (doc metadata)
+  hive_flutter: ^1.1.0
+  hive: ^2.2.3
+
+  # UI & Design
+  google_fonts: ^6.2.1
+  flutter_animate: ^4.5.0
+  lottie: ^3.3.1
+  cached_network_image: ^3.4.1
+  flutter_svg: ^2.0.14
+  dotted_border: ^2.1.0
+  percent_indicator: ^4.2.3
+
+  # Drag & reorder
+  reorderables: ^0.6.0
+
+  # Permissions
+  permission_handler: ^11.3.1
+
+  # Encryption (AES-256 for PDF password)
+  encrypt: ^5.0.3
+  pointycastle: ^3.9.1
+
+  # Icons
+  iconsax_flutter: ^1.0.1
+
+  # Utils
+  uuid: ^4.5.1
+  intl: ^0.19.0
+  collection: ^1.19.1
+  mime: ^2.0.0
+  flutter_slidable: ^3.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/animations/
+  # Fonts handled via google_fonts package at runtime
