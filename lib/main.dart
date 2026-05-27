@@ -14,6 +14,7 @@ void main() async {
   Hive.registerAdapter(DocumentModelAdapter());
   Hive.registerAdapter(DocumentPageAdapter());
   await Hive.openBox<DocumentModel>('documents');
+  await Hive.openBox('app_stats');
 
   runApp(
     const ProviderScope(

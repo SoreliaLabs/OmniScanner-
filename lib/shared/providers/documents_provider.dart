@@ -47,6 +47,15 @@ class DocumentsNotifier extends StateNotifier<List<DocumentModel>> {
     _refresh();
   }
 
+  Future<void> updateDocumentOcr(String id, String ocrText) async {
+    final doc = _box.get(id);
+    if (doc != null) {
+      final updated = doc.copyWith(ocrText: ocrText);
+      await _box.put(id, updated);
+      _refresh();
+    }
+  }
+
   Future<void> toggleFavorite(String id) async {
     final doc = _box.get(id);
     if (doc != null) {

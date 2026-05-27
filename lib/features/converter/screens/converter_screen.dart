@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 import 'package:percent_indicator/linear_percent_indicator.dart';
 import '../../../shared/providers/documents_provider.dart';
+import '../../../shared/providers/stats_provider.dart';
 import '../../../shared/models/document_model.dart';
 import '../controllers/pdf_converter.dart';
 
@@ -141,18 +142,23 @@ class ConverterScreen extends ConsumerWidget {
                   if (progress != null) ...[
                     LinearPercentIndicator(
                       lineHeight: 8,
-                      percent: progress,
+                      percent: progress.clamp(0.0, 1.0),
                       backgroundColor: colors.surfaceContainerHighest,
                       progressColor: colors.primary,
                       barRadius: const Radius.circular(4),
                       padding: EdgeInsets.zero,
+                      animation: true,
+                      animationDuration: 200,
+                      animateFromLastPercent: true,
                     ),
                     const SizedBox(height: 8),
                     Center(
                       child: Text(
-                        '${(progress * 100).toInt()}%',
+                        '${(progress * 100).toInt()}% — Processing page by page…',
                         style: TextStyle(
-                            color: colors.primary, fontWeight: FontWeight.w600),
+                            color: colors.primary,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -186,25 +192,24 @@ class ConverterScreen extends ConsumerWidget {
     final pageSize = ref.read(_convPageSizeProvider);
     final orientation = ref.read(_convOrientationProvider);
 
-    ref.read(_convProgressProvider.notifier).state = 0.1;
+    ref.read(_convProgressProvider.notifier).state = 0.0;
 
     try {
-      ref.read(_convProgressProvider.notifier).state = 0.3;
       final bytes = await PdfConverter.imagesToPdfWithQuality(
         paths,
         quality: quality,
         pageSize: pageSize,
         orientation: orientation,
+        onProgress: (progress) {
+          ref.read(_convProgressProvider.notifier).state = progress;
+        },
       );
-      ref.read(_convProgressProvider.notifier).state = 0.8;
 
       final dir = await getApplicationDocumentsDirectory();
       final id = const Uuid().v4();
       final outPath = p.join(dir.path, 'omniscanner', '$id.pdf');
       await Directory(p.dirname(outPath)).create(recursive: true);
       await File(outPath).writeAsBytes(bytes);
-
-      ref.read(_convProgressProvider.notifier).state = 1.0;
 
       final doc = DocumentModel(
         name: 'Converted_${DateTime.now().millisecondsSinceEpoch}',
@@ -217,7 +222,10 @@ class ConverterScreen extends ConsumerWidget {
       );
       await ref.read(documentsProvider.notifier).addDocument(doc);
 
-      await Future.delayed(const Duration(milliseconds: 500));
+      // Increment conversion stats
+      await ref.read(statsServiceProvider).incrementConversions();
+
+      await Future.delayed(const Duration(milliseconds: 300));
       ref.read(_convProgressProvider.notifier).state = null;
       ref.read(_convSelectedPathsProvider.notifier).state = [];
 
@@ -303,7 +311,8 @@ class _SegmentedRow extends StatelessWidget {
             onTap: () => onSelect(e.value),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              margin: EdgeInsets.only(right: e.key < options.length - 1 ? 6 : 0),
+              margin:
+                  EdgeInsets.only(right: e.key < options.length - 1 ? 6 : 0),
               padding: const EdgeInsets.symmetric(vertical: 8),
               decoration: BoxDecoration(
                 color: isSelected
@@ -315,7 +324,9 @@ class _SegmentedRow extends StatelessWidget {
                 labels[e.key],
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: isSelected ? Colors.white : colors.onSurface.withOpacity(0.6),
+                  color: isSelected
+                      ? Colors.white
+                      : colors.onSurface.withOpacity(0.6),
                   fontSize: 12,
                   fontWeight:
                       isSelected ? FontWeight.w700 : FontWeight.w400,

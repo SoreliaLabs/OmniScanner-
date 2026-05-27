@@ -6,9 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
+import '../../../shared/providers/stats_provider.dart';
 
-final _cameraControllerProvider =
-    StateProvider<CameraController?>((ref) => null);
 final _flashModeProvider = StateProvider<FlashMode>((ref) => FlashMode.off);
 final _capturedPathsProvider = StateProvider<List<String>>((ref) => []);
 final _isCapturedProvider = StateProvider<bool>((ref) => false);
@@ -26,6 +26,8 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
   List<CameraDescription> _cameras = [];
   bool _isInitialized = false;
   bool _isCapturing = false;
+  bool _isSmartScanning = false;
+  bool _lowLightWarning = false;
 
   @override
   void initState() {
@@ -50,10 +52,30 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
       await _controller!.initialize();
       if (!mounted) return;
 
+      // Check exposure for low-light detection
+      _checkLuminosity();
+
       setState(() => _isInitialized = true);
     } catch (e) {
       debugPrint('Camera init error: $e');
     }
+  }
+
+  /// Simple luminosity check using exposure offset range.
+  /// If the camera reports it needs max exposure, light is likely low.
+  Future<void> _checkLuminosity() async {
+    if (_controller == null || !_controller!.value.isInitialized) return;
+    try {
+      final minExposure = await _controller!.getMinExposureOffset();
+      final maxExposure = await _controller!.getMaxExposureOffset();
+      // If the exposure range is very narrow or max exposure is needed,
+      // we can infer the lighting might be poor. This is a heuristic.
+      if (mounted) {
+        setState(() {
+          _lowLightWarning = maxExposure < 1.0;
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -93,16 +115,98 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
     }
   }
 
+  /// Cycle flash mode: off → auto → torch → off
   void _toggleFlash() {
     final current = ref.read(_flashModeProvider);
-    final next = current == FlashMode.off ? FlashMode.torch : FlashMode.off;
+    FlashMode next;
+    switch (current) {
+      case FlashMode.off:
+        next = FlashMode.auto;
+        break;
+      case FlashMode.auto:
+        next = FlashMode.torch;
+        break;
+      default:
+        next = FlashMode.off;
+        break;
+    }
     ref.read(_flashModeProvider.notifier).state = next;
     _controller?.setFlashMode(next);
+  }
+
+  IconData _flashIcon(FlashMode mode) {
+    switch (mode) {
+      case FlashMode.auto:
+        return Iconsax.flash;
+      case FlashMode.torch:
+      case FlashMode.always:
+        return Iconsax.flash;
+      default:
+        return Iconsax.flash_slash;
+    }
+  }
+
+  String _flashLabel(FlashMode mode) {
+    switch (mode) {
+      case FlashMode.auto:
+        return 'AUTO';
+      case FlashMode.torch:
+      case FlashMode.always:
+        return 'ON';
+      default:
+        return 'OFF';
+    }
+  }
+
+  /// Launch ML Kit Document Scanner for automatic edge detection, crop
+  /// and perspective correction.
+  Future<void> _launchSmartScan() async {
+    if (_isSmartScanning) return;
+    setState(() => _isSmartScanning = true);
+    try {
+      final options = DocumentScannerOptions(
+        documentFormat: DocumentFormat.jpeg,
+        mode: ScannerMode.full,
+        pageLimit: 100,
+      );
+      final scanner = DocumentScanner(options: options);
+      final result = await scanner.scanDocument();
+
+      // Increment scan stats
+      await ref.read(statsServiceProvider).incrementScans();
+
+      if (!mounted) return;
+
+      final images = result.images;
+      if (images.isNotEmpty) {
+        // Navigate directly to editor with scanned images
+        context.pop();
+        context.push('/editor', extra: images);
+      }
+      await scanner.close();
+    } catch (e) {
+      debugPrint('Smart scan error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Smart Scan unavailable: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12)),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSmartScanning = false);
+    }
   }
 
   void _proceedToEditor() {
     final paths = ref.read(_capturedPathsProvider);
     if (paths.isEmpty) return;
+    // Increment scan stats
+    ref.read(statsServiceProvider).incrementScans();
     ref.read(_capturedPathsProvider.notifier).state = [];
     context.pop();
     context.push('/editor', extra: paths);
@@ -144,6 +248,59 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
               ),
             ),
 
+          // Low-light warning
+          if (_lowLightWarning && _isInitialized)
+            Positioned(
+              top: 100,
+              left: 20,
+              right: 20,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withOpacity(0.9),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Iconsax.sun_1, color: Colors.white, size: 16),
+                    SizedBox(width: 8),
+                    Text(
+                      'Low light — try enabling flash',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ).animate().fadeIn().slideY(begin: -0.3),
+            ),
+
+          // Smart scan loading overlay
+          if (_isSmartScanning)
+            Positioned.fill(
+              child: Container(
+                color: Colors.black54,
+                child: const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(color: Colors.white),
+                      SizedBox(height: 16),
+                      Text(
+                        'Launching Smart Scanner…',
+                        style: TextStyle(color: Colors.white, fontSize: 14),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
           // Top controls
           SafeArea(
             child: Padding(
@@ -153,21 +310,40 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
                 children: [
                   _CamButton(
                     icon: Iconsax.arrow_left,
-                    onTap: () => context.pop(),
+                    onTap: () {
+                      ref.read(_capturedPathsProvider.notifier).state = [];
+                      context.pop();
+                    },
                   ),
                   Text(
-                    captured.isNotEmpty ? '${captured.length} photos' : 'Align document',
+                    captured.isNotEmpty
+                        ? '${captured.length} photos'
+                        : 'Align document',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                  _CamButton(
-                    icon: flash == FlashMode.off
-                        ? Iconsax.flash_slash
-                        : Iconsax.flash,
-                    onTap: _toggleFlash,
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _CamButton(
+                        icon: _flashIcon(flash),
+                        onTap: _toggleFlash,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _flashLabel(flash),
+                        style: TextStyle(
+                          color: flash == FlashMode.off
+                              ? Colors.white54
+                              : const Color(0xFFF59E0B),
+                          fontSize: 9,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -185,11 +361,59 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
                 gradient: LinearGradient(
                   begin: Alignment.bottomCenter,
                   end: Alignment.topCenter,
-                  colors: [Colors.black.withOpacity(0.9), Colors.transparent],
+                  colors: [
+                    Colors.black.withOpacity(0.9),
+                    Colors.transparent,
+                  ],
                 ),
               ),
               child: Column(
                 children: [
+                  // Smart Scan button
+                  if (captured.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: GestureDetector(
+                        onTap: _isSmartScanning ? null : _launchSmartScan,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 10),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [
+                                Color(0xFF6366F1),
+                                Color(0xFF8B5CF6),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: [
+                              BoxShadow(
+                                color:
+                                    const Color(0xFF6366F1).withOpacity(0.4),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Iconsax.scan, color: Colors.white, size: 18),
+                              SizedBox(width: 8),
+                              Text(
+                                'Smart Scan',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ).animate().fadeIn(delay: 200.ms).slideY(begin: 0.2),
+                    ),
+
                   // Captured thumbnails
                   if (captured.isNotEmpty)
                     SizedBox(
@@ -218,6 +442,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
                       _CamButton(
                         icon: Iconsax.gallery,
                         onTap: () {
+                          ref.read(_capturedPathsProvider.notifier).state = [];
                           context.pop();
                           context.push('/import');
                         },
@@ -230,7 +455,8 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
                           height: 72,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 4),
+                            border:
+                                Border.all(color: Colors.white, width: 4),
                           ),
                           child: Padding(
                             padding: const EdgeInsets.all(4),

@@ -19,9 +19,10 @@ dependencies:
   # Camera
   camera: ^0.11.0+2
 
-  # Image picking & gallery
+  # Image picking, gallery & cropping
   image_picker: ^1.1.2
   photo_manager: ^3.6.0
+  image_cropper: ^8.0.2
 
   # ML Kit - Document Scanner & OCR
   google_mlkit_document_scanner: ^0.1.0
@@ -80,6 +81,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.13.1
 
 flutter:
   uses-material-design: true
@@ -88,3 +90,8 @@ flutter:
     - assets/icons/
     - assets/animations/
   # Fonts handled via google_fonts package at runtime
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/icons/logo.png"

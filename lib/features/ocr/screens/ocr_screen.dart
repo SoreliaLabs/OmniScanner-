@@ -1,11 +1,13 @@
-import 'dart:typed_data';
+
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../../../shared/providers/stats_provider.dart';
 
 final _ocrTextProvider = StateProvider<String>((ref) => '');
 final _ocrLoadingProvider = StateProvider<bool>((ref) => false);
@@ -47,11 +49,49 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
       ref.read(_ocrTextProvider.notifier).state = result.text;
       ref.read(_ocrBlocksProvider.notifier).state = result.blocks;
       _textController.text = result.text;
+
+      // Increment OCR stats
+      await ref.read(statsServiceProvider).incrementOcrScans();
     } catch (e) {
       ref.read(_ocrTextProvider.notifier).state = 'OCR failed: $e';
       _textController.text = 'OCR failed: $e';
     } finally {
       ref.read(_ocrLoadingProvider.notifier).state = false;
+    }
+  }
+
+  Future<void> _copyToClipboard() async {
+    final text = _textController.text;
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Text copied to clipboard!'),
+          backgroundColor: const Color(0xFF10B981),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12)),
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportAsText() async {
+    final text = _textController.text;
+    if (text.isEmpty) return;
+    // Share as plain text via clipboard for now
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Text exported to clipboard!'),
+          backgroundColor: const Color(0xFF6366F1),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12)),
+        ),
+      );
     }
   }
 
@@ -67,26 +107,24 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         title: const Text('OCR · Text Recognition'),
         leading: IconButton(
           icon: const Icon(Iconsax.arrow_left),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            // Return the OCR text to the caller
+            context.pop(_textController.text);
+          },
         ),
         actions: [
-          if (ocrText.isNotEmpty)
+          if (ocrText.isNotEmpty) ...[
+            IconButton(
+              icon: const Icon(Iconsax.export_1),
+              tooltip: 'Export text',
+              onPressed: _exportAsText,
+            ),
             IconButton(
               icon: const Icon(Iconsax.copy),
               tooltip: 'Copy text',
-              onPressed: () {
-                // clipboard
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: const Text('Text copied!'),
-                    backgroundColor: const Color(0xFF10B981),
-                    behavior: SnackBarBehavior.floating,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                );
-              },
+              onPressed: _copyToClipboard,
             ),
+          ],
         ],
       ),
       body: Column(
@@ -133,7 +171,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Iconsax.text_slash,
+                              Iconsax.slash,
                               size: 48,
                               color: colors.onSurface.withOpacity(0.2),
                             ),
@@ -156,7 +194,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                           children: [
                             Row(
                               children: [
-                                Icon(Iconsax.text5,
+                                Icon(Iconsax.text,
                                     size: 16, color: colors.primary),
                                 const SizedBox(width: 8),
                                 Text(
@@ -165,6 +203,16 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                                       .textTheme
                                       .labelLarge
                                       ?.copyWith(color: colors.primary),
+                                ),
+                                const Spacer(),
+                                Text(
+                                  '${ocrText.split(' ').length} words',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                          color: colors.onSurface
+                                              .withOpacity(0.4)),
                                 ),
                               ],
                             ),
@@ -218,7 +266,9 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: ocrText.isEmpty ? null : () => context.pop(),
+                      onPressed: ocrText.isEmpty
+                          ? null
+                          : () => context.pop(_textController.text),
                       icon: const Icon(Iconsax.tick_circle, size: 16),
                       label: const Text('Done'),
                     ),

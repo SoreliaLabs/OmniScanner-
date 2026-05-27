@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:intl/intl.dart';
 import '../../../shared/providers/documents_provider.dart';
+import '../../../shared/providers/stats_provider.dart';
 import '../../../shared/widgets/shared_widgets.dart';
 import '../../../core/theme/app_theme.dart';
 
@@ -36,7 +37,7 @@ class HomeScreen extends ConsumerWidget {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-              child: _StatsRow(docCount: docs.length),
+              child: const _StatsRow(),
             ).animate().fadeIn(delay: 150.ms),
           ),
           // Recent Documents
@@ -330,12 +331,16 @@ class _QuickActionCard extends StatelessWidget {
   }
 }
 
-class _StatsRow extends StatelessWidget {
-  final int docCount;
-  const _StatsRow({required this.docCount});
+/// Stats row that reads real values from the Hive-backed stats provider.
+class _StatsRow extends ConsumerWidget {
+  const _StatsRow();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final docCount = ref.watch(documentsProvider).length;
+    final convCount = ref.watch(conversionCountProvider);
+    final ocrCount = ref.watch(ocrCountProvider);
+
     return Row(
       children: [
         Expanded(
@@ -351,7 +356,7 @@ class _StatsRow extends StatelessWidget {
           child: _StatChip(
             icon: Iconsax.refresh,
             label: 'Conversions',
-            value: '0',
+            value: '$convCount',
             color: AppTheme.accentColor,
           ),
         ),
@@ -360,7 +365,7 @@ class _StatsRow extends StatelessWidget {
           child: _StatChip(
             icon: Iconsax.text,
             label: 'OCR Scans',
-            value: '0',
+            value: '$ocrCount',
             color: const Color(0xFF10B981),
           ),
         ),

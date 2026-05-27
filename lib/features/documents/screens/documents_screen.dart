@@ -219,7 +219,7 @@ class _GridDocCard extends StatelessWidget {
                           fit: BoxFit.cover,
                           width: double.infinity,
                           errorBuilder: (_, __, ___) => Icon(
-                            Iconsax.document_text5,
+                            Iconsax.document_text,
                             color: colors.primary,
                             size: 40,
                           ),
@@ -227,7 +227,7 @@ class _GridDocCard extends StatelessWidget {
                       )
                     : Center(
                         child: Icon(
-                          Iconsax.document_text5,
+                          Iconsax.document_text,
                           color: colors.primary,
                           size: 40,
                         ),
